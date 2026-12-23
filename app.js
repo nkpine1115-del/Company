@@ -70,9 +70,13 @@
     field:     { label: '외근',     cls: 't-field',     icon: '🚗' },
     milestone: { label: '마일스톤', cls: 't-milestone', icon: '🚩' },
     training:  { label: '교육',     cls: 't-training',  icon: '🎓' },
-    etc:       { label: '기타',     cls: 't-etc',       icon: '📎' }
+    etc:       { label: '기타',     cls: 't-etc',       icon: '📎' },
+    /* 할 일의 마감일(D-day)에서 파생되는 가상 일정 유형 — schedules에는 저장하지 않아요 */
+    due:       { label: '할 일 마감', cls: 't-taskdue', icon: '⏰' }
   };
   var SCHED_TYPE_ORDER = ['meeting', 'report', 'field', 'milestone', 'training', 'etc'];
+  /* 일정 유형 필터·캘린더 범례에는 파생 유형 'due'(할 일 마감)까지 함께 보여 줘요 */
+  var SCHED_FILTER_TYPE_ORDER = SCHED_TYPE_ORDER.concat(['due']);
   var CYCLES = { daily: '매일', weekly: '매주', biweekly: '격주', monthly: '매월', quarterly: '분기', yearly: '매년' };
   var CYCLE_ORDER = ['daily', 'weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'];
   var LOG_KINDS = {
@@ -254,7 +258,7 @@
       allDay: !!x.allDay,
       start: /^\d{2}:\d{2}$/.test(str(x.start)) ? str(x.start) : '',
       end: /^\d{2}:\d{2}$/.test(str(x.end)) ? str(x.end) : '',
-      type: SCHED_TYPES[t] ? t : 'etc',
+      type: (SCHED_TYPES[t] && t !== 'due') ? t : 'etc',
       location: str(x.location).slice(0, 300),
       attendees: str(x.attendees).slice(0, 300),
       memo: str(x.memo).slice(0, 2000),
@@ -371,6 +375,30 @@
   }
   function isTaskOpen(t) { return t.status !== 'done'; }
   function isIssueOpen(i) { return i.status !== 'resolved'; }
+
+  /* ---------------- 일정 + 할 일 마감(D-day) 파생 일정 ----------------
+     마감일이 있는 할 일은 별도 복사본을 만들지 않고, 조회·렌더링 시점에
+     '할 일 마감(due)' 가상 일정으로 합쳐 보여 줘요.
+     → 할 일의 마감일 변경·완료·삭제가 일정표에 즉시 반영되고 데이터 중복이 없어요. */
+  function taskDueEntry(t) {
+    return {
+      kind: 'taskdue', id: t.id, date: t.dueDate, allDay: true, start: '',
+      type: 'due', done: t.status === 'done', task: t
+    };
+  }
+  function schedEntries() {
+    var out = [];
+    state.tasks.forEach(function (t) {
+      if (isYmd(t.dueDate)) out.push(taskDueEntry(t));
+    });
+    state.schedules.forEach(function (s) {
+      out.push({
+        kind: 'schedule', id: s.id, date: s.date, allDay: !!s.allDay,
+        start: s.allDay ? '' : (s.start || ''), type: s.type, done: !!s.done, sched: s
+      });
+    });
+    return out;
+  }
 
   /* ---------------- 예시 데이터 (중립적인 샘플) ---------------- */
   function buildExampleData() {
@@ -890,6 +918,14 @@
     } else {
       schedHtml = emptyBox('다가오는 일정이 없어요', '새 일정을 등록해 보세요.', '<button type="button" class="btn btn-primary btn-sm" data-act="new-schedule">' + icon('plus') + ' 일정 추가</button>');
     }
+    /* 할 일 마감(D-day)은 위 '마감 임박 / 지연'과 겹치지 않게 이 패널에 중복 나열하지 않고,
+       일정표에 함께 표시된다는 안내만 붙여요 */
+    var dueLinkedN = openTasks.filter(function (t) { return isYmd(t.dueDate) && t.dueDate >= today; }).length;
+    if (dueLinkedN) {
+      schedHtml += '<button type="button" class="dash-due-note" data-act="go-view" data-view="schedules">' +
+        '<span>' + SCHED_TYPES.due.icon + ' 할 일 마감(D-day) <b>' + dueLinkedN + '건</b>도 일정표에 함께 표시돼요</span>' +
+        '<b>일정표에서 보기 →</b></button>';
+    }
 
     /* 미해결 이슈 */
     var issueList = openIssues.slice().sort(function (a, b) {
@@ -952,6 +988,14 @@
     var daysIn = new Date(y, m + 1, 0).getDate();
     var rows = Math.ceil((startDow + daysIn) / 7);
     var byDate = {};
+    var dueByDate = {};
+    /* 할 일 마감(D-day) 점을 먼저 넣어 점이 최대 4개로 잘려도 마감일이 우선 보이게 해요 */
+    state.tasks.forEach(function (t) {
+      if (!isYmd(t.dueDate)) return;
+      if (!byDate[t.dueDate]) byDate[t.dueDate] = [];
+      byDate[t.dueDate].push('due');
+      dueByDate[t.dueDate] = (dueByDate[t.dueDate] || 0) + 1;
+    });
     state.schedules.forEach(function (s) {
       if (!byDate[s.date]) byDate[s.date] = [];
       byDate[s.date].push(s.type);
@@ -970,16 +1014,49 @@
       var ds = ymd(d);
       var other = d.getMonth() !== m;
       var types = byDate[ds] || [];
+      var dueN = dueByDate[ds] || 0;
+      var schedN = types.length - dueN;
       var dots = '';
       for (var k = 0; k < Math.min(types.length, 4); k++) dots += '<i class="dot-' + esc(types[k]) + '"></i>';
-      html += '<button type="button" class="cal-day' + (other ? ' other' : '') + (ds === today ? ' today' : '') + (ds === ui.schedDate ? ' sel' : '') + '" data-act="sched-pick" data-date="' + ds + '" aria-label="' + fmtShort(ds) + (types.length ? ' 일정 ' + types.length + '건' : ' 일정 없음') + '">' +
+      var lbl = fmtShort(ds);
+      if (!types.length) lbl += ' 일정 없음';
+      else {
+        if (schedN) lbl += ' 일정 ' + schedN + '건';
+        if (dueN) lbl += (schedN ? ' ·' : '') + ' 할 일 마감 ' + dueN + '건';
+      }
+      html += '<button type="button" class="cal-day' + (other ? ' other' : '') + (ds === today ? ' today' : '') + (ds === ui.schedDate ? ' sel' : '') + '" data-act="sched-pick" data-date="' + ds + '" aria-label="' + lbl + '">' +
         '<span>' + d.getDate() + '</span><span class="cal-dots">' + dots + '</span></button>';
     }
     html += '</div>';
-    html += '<div class="cal-legend">' + SCHED_TYPE_ORDER.map(function (t) {
-      return '<span><i class="dot-' + t + '"></i>' + SCHED_TYPES[t].label + '</span>';
+    html += '<div class="cal-legend">' + SCHED_FILTER_TYPE_ORDER.map(function (t) {
+      return '<span' + (t === 'due' ? ' title="할 일에 등록한 마감일(D-day)이 이 날짜에 표시돼요"' : '') + '><i class="dot-' + t + '"></i>' + SCHED_TYPES[t].label + '</span>';
     }).join('') + '</div>';
     return html;
+  }
+  function taskDueCardHtml(t) {
+    var done = t.status === 'done';
+    var prio = PRIORITY[t.priority] || PRIORITY.normal;
+    var st = TASK_STATUS[t.status] || TASK_STATUS.todo;
+    var prog = clampInt(t.progress, 0, 100);
+    var date = t.dueDate;
+    var sd = parseYmd(date) || new Date();
+    return '<article class="scard scard-due' + (done ? ' is-done' : '') + '" data-act="edit-task" data-id="' + esc(t.id) + '" data-kind="taskdue">' +
+      '<div class="stime"><b>마감</b><span>' + fmtShort(date) + ' (' + WEEKDAYS[sd.getDay()] + ')</span></div>' +
+      '<div class="sbody">' +
+        '<div class="scard-top"><span class="badge ' + SCHED_TYPES.due.cls + '">' + SCHED_TYPES.due.icon + ' ' + SCHED_TYPES.due.label + '</span>' +
+          '<span class="badge ' + prio.cls + '">' + prio.label + '</span>' +
+          '<span class="badge ' + st.cls + '">' + st.label + '</span>' +
+          (done ? '<span class="dday d-done">완료</span>' : ddayHtml(date)) + '</div>' +
+        '<h4 class="scard-title">' + esc(t.title) + '</h4>' +
+        '<p class="scard-memo">' + esc(t.category || '일반') + (t.owner ? ' · ' + esc(t.owner) : '') + ' · 진행률 ' + prog + '%</p>' +
+        (t.memo ? '<p class="scard-memo">' + esc(truncate(t.memo, 140)) + '</p>' : '') +
+      '</div>' +
+      '<div class="sact">' +
+        '<button type="button" class="btn btn-sm" data-act="task-log" data-id="' + esc(t.id) + '">' + icon('note', 13) + ' 로그</button>' +
+        '<button type="button" class="btn btn-sm" data-act="edit-task" data-id="' + esc(t.id) + '">' + icon('edit', 13) + ' 할 일 수정</button>' +
+        '<button type="button" class="btn btn-sm' + (done ? '' : ' btn-soft') + '" data-act="toggle-task" data-id="' + esc(t.id) + '">' + (done ? '완료 취소' : '완료') + '</button>' +
+      '</div>' +
+    '</article>';
   }
   function schedCardHtml(s) {
     var tp = SCHED_TYPES[s.type] || SCHED_TYPES.etc;
@@ -1005,20 +1082,22 @@
     var el = $('view-schedules');
     var today = todayStr();
     var ws = startOfWeekStr(today), we = endOfWeekStr(today);
-    var counts = { all: state.schedules.length, upcoming: 0, week: 0, past: 0 };
-    state.schedules.forEach(function (s) {
-      if (s.date >= today && !s.done) counts.upcoming++;
-      if (s.date >= ws && s.date <= we) counts.week++;
-      if (s.date < today) counts.past++;
+    var entries = schedEntries();
+    var dueCount = entries.filter(function (e) { return e.kind === 'taskdue'; }).length;
+    var counts = { all: entries.length, upcoming: 0, week: 0, past: 0 };
+    entries.forEach(function (e) {
+      if (e.date >= today && !e.done) counts.upcoming++;
+      if (e.date >= ws && e.date <= we) counts.week++;
+      if (e.date < today) counts.past++;
     });
-    var list = state.schedules.filter(function (s) {
-      if (ui.schedDate) return s.date === ui.schedDate;
-      if (ui.schedFilter === 'upcoming') return s.date >= today && !s.done;
-      if (ui.schedFilter === 'week') return s.date >= ws && s.date <= we;
-      if (ui.schedFilter === 'past') return s.date < today;
+    var list = entries.filter(function (e) {
+      if (ui.schedDate) return e.date === ui.schedDate;
+      if (ui.schedFilter === 'upcoming') return e.date >= today && !e.done;
+      if (ui.schedFilter === 'week') return e.date >= ws && e.date <= we;
+      if (ui.schedFilter === 'past') return e.date < today;
       return true;
     });
-    if (ui.schedType !== 'all') list = list.filter(function (s) { return s.type === ui.schedType; });
+    if (ui.schedType !== 'all') list = list.filter(function (e) { return e.type === ui.schedType; });
     var past = (ui.schedFilter === 'past') && !ui.schedDate;
     list = list.slice().sort(function (a, b) {
       if (a.date !== b.date) return past ? (a.date < b.date ? 1 : -1) : (a.date < b.date ? -1 : 1);
@@ -1031,28 +1110,35 @@
       return '<button type="button" class="fchip' + (ui.schedFilter === f[0] && !ui.schedDate ? ' on' : '') + '" data-act="sched-filter" data-mode="' + f[0] + '">' + f[1] + ' <span class="fc-n">' + counts[f[0]] + '</span></button>';
     }).join('');
     var typeSel = '<select class="input input-sm" id="schedTypeSel" aria-label="일정 유형 필터"><option value="all">전체 유형</option>' +
-      SCHED_TYPE_ORDER.map(function (t) { return '<option value="' + t + '"' + (ui.schedType === t ? ' selected' : '') + '>' + SCHED_TYPES[t].label + '</option>'; }).join('') + '</select>';
+      SCHED_FILTER_TYPE_ORDER.map(function (t) {
+        var label = SCHED_TYPES[t].label + (t === 'due' ? ' (' + dueCount + ')' : '');
+        return '<option value="' + t + '"' + (ui.schedType === t ? ' selected' : '') + '>' + label + '</option>';
+      }).join('') + '</select>';
 
     var body;
     if (!list.length) {
       body = ui.schedDate
         ? emptyBox(fmtShort(ui.schedDate) + ' 일정이 없어요', '이 날짜에 새 일정을 등록해 보세요.', '<button type="button" class="btn btn-primary btn-sm" data-act="new-schedule" data-date="' + esc(ui.schedDate) + '">' + icon('plus') + ' 이 날짜에 일정 추가</button>')
-        : emptyBox(state.schedules.length ? '조건에 맞는 일정이 없어요' : '등록된 일정이 없어요', '새 일정을 등록해 보세요.', '<button type="button" class="btn btn-primary btn-sm" data-act="new-schedule">' + icon('plus') + ' 일정 추가</button>');
+        : emptyBox(entries.length ? '조건에 맞는 일정이 없어요' : '등록된 일정이 없어요', '새 일정을 등록해 보세요.', '<button type="button" class="btn btn-primary btn-sm" data-act="new-schedule">' + icon('plus') + ' 일정 추가</button>');
     } else {
       var groups = [], lastDate = null, cur = null;
-      list.forEach(function (s) {
-        if (s.date !== lastDate) { cur = { date: s.date, items: [] }; groups.push(cur); lastDate = s.date; }
-        cur.items.push(s);
+      list.forEach(function (e) {
+        if (e.date !== lastDate) { cur = { date: e.date, items: [] }; groups.push(cur); lastDate = e.date; }
+        cur.items.push(e);
       });
       body = groups.map(function (g) {
         return '<div class="day-head">' + fmtKoDate(g.date) + (g.date === today ? ' <span class="badge b-doing">오늘</span>' : '') +
           '<span class="day-count">' + g.items.length + '건</span></div>' +
-          g.items.map(schedCardHtml).join('');
+          g.items.map(function (e) { return e.kind === 'taskdue' ? taskDueCardHtml(e.task) : schedCardHtml(e.sched); }).join('');
       }).join('');
     }
 
+    var linkNote = dueCount
+      ? '<p class="result-note sched-due-note">' + icon('link', 12) + ' 할 일에 등록한 마감일(D-day)이 <b>' + dueCount + '건</b> 이 일정표에 자동으로 함께 표시돼요. 카드를 누르면 할 일을 바로 수정할 수 있어요.</p>'
+      : '';
+
     el.innerHTML =
-      '<div class="vhead"><div><h2>주요 일정</h2><p>캘린더에서 날짜를 누르면 그날의 일정만 모아 볼 수 있어요.</p></div>' +
+      '<div class="vhead"><div><h2>주요 일정</h2><p>캘린더에서 날짜를 누르면 그날의 일정만 모아 볼 수 있어요. 할 일에 마감일(D-day)을 등록하면 일정표에도 함께 표시돼요.</p></div>' +
       '<div class="vhead-act"><button type="button" class="btn btn-primary" data-act="new-schedule">' + icon('plus', 15) + ' 일정 추가</button></div></div>' +
       '<div class="sched-layout">' +
         '<aside class="cal" aria-label="월간 캘린더">' + calendarHtml() + '</aside>' +
@@ -1060,6 +1146,7 @@
           '<div class="filters">' + fchips + typeSel +
             (ui.schedDate ? '<button type="button" class="fchip on" data-act="clear-date">' + fmtShort(ui.schedDate) + ' 일정만 ✕</button>' : '') +
           '</div>' +
+          linkNote +
           body +
         '</div>' +
       '</div>';
@@ -2061,6 +2148,7 @@
       '</div>' +
       '<h2>1. 마감 임박 · 지연 업무</h2>' + prTable(['업무', '카테고리', '담당', '마감일', 'D-day', '상태', '진행률'], dueRows, '등록된 마감 업무가 없습니다.') +
       '<h2>2. 다가오는 주요 일정</h2>' + prTable(['날짜', '시간', '유형', '일정', '장소', '참석자'], schedRows, '다가오는 일정이 없습니다.') +
+      '<p class="pr-note">할 일에 마감일(D-day)을 등록한 업무는 중복 없이 위 1번 「마감 임박 · 지연 업무」 표에 함께 정리됩니다.</p>' +
       '<h2>3. 미해결 이슈</h2>' + prTable(['심각도', '이슈', '담당', '목표 해결일', 'D-day', '상태', '대응 계획'], issueRows, '미해결 이슈가 없습니다.') +
       '<h2>4. 주기별 반복업무</h2>' + prTable(['반복업무', '주기', '다음 예정일', '담당', '카테고리', '완료 횟수'], recRows, '등록된 반복업무가 없습니다.') +
       '<h2>5. 최근 진행상황</h2>' + (logHtml ? '<ul class="pr-log">' + logHtml + '</ul>' : '<p class="pr-empty">기록된 진행상황이 없습니다.</p>') +

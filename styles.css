@@ -250,6 +250,18 @@ input.input-sm[type=search],input.input-sm[type=text]{padding:0 12px;}
 .t-milestone{background:#FFE8EE;color:#B3305B;}
 .t-training{background:var(--amber-soft);color:var(--amber);}
 .t-etc{background:var(--slate-soft);color:var(--ink-2);}
+.t-taskdue{background:#FFEAD9;color:#B54708;}
+
+/* 할 일 마감(D-day) 파생 일정 */
+.dash-due-note{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;
+  margin-top:4px;padding:10px 8px 4px;border:0;border-top:1px dashed var(--line);background:none;
+  font:inherit;font-size:11.5px;font-weight:600;color:var(--ink-2);cursor:pointer;text-align:left;
+}
+.dash-due-note span b{color:#B54708;}
+.dash-due-note > b{color:var(--primary-2);white-space:nowrap;font-weight:800;}
+.dash-due-note:hover{background:#F5F8FD;border-radius:0 0 10px 10px;}
+.dash-due-note:hover > b{text-decoration:underline;}
 
 /* 로그 종류 */
 .k-task{background:var(--blue-soft);color:var(--blue);}
@@ -372,11 +384,20 @@ i.dot-field{background:#0B7A70;}
 i.dot-milestone{background:#B3305B;}
 i.dot-training{background:#C28A12;}
 i.dot-etc{background:#94A3B8;}
+i.dot-due{background:#E8590C;border-radius:1.5px;transform:rotate(45deg);}
+.cal-dots i.dot-due{width:6px;height:6px;}
+.cal-legend i.dot-due{border-radius:1.5px;}
 .cal-legend{display:flex;flex-wrap:wrap;gap:4px 10px;padding:10px 2px 0;margin-top:8px;border-top:1px solid var(--line);}
 .cal-legend span{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:var(--ink-3);}
 .cal-legend i{width:7px;height:7px;border-radius:50%;display:block;}
 
 .sched-main{min-width:0;}
+.sched-due-note{
+  display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:-4px 0 12px;padding:8px 11px;
+  border-radius:10px;background:#FFF6EE;border:1px solid #F6D8BF;color:#8A4A12;
+}
+.sched-due-note b{color:#B54708;}
+.sched-due-note svg{color:#C25E1A;}
 .day-head{display:flex;align-items:center;gap:8px;margin:14px 2px 8px;font-size:13px;font-weight:800;color:var(--ink);}
 .day-head:first-child{margin-top:0;}
 .day-head .day-dow{font-size:11.5px;color:var(--ink-3);font-weight:700;}
@@ -390,6 +411,11 @@ i.dot-etc{background:#94A3B8;}
 .scard:hover{border-color:#B9C6DC;}
 .scard.is-done{background:#FAFBFD;}
 .scard.is-done .scard-title{color:var(--ink-3);text-decoration:line-through;}
+.scard.scard-due{border-color:#F4CBA9;border-left:4px solid #E8590C;background:linear-gradient(0deg,#FFFCF8,#FFFCF8),#fff;}
+.scard.scard-due:hover{border-color:#E8A273;border-left-color:#D9540B;}
+.scard.scard-due .stime b{color:#B54708;}
+.scard.scard-due.is-done{border-color:var(--line);border-left-color:#9CCAB9;background:#FAFBFD;}
+.scard.scard-due.is-done .stime b{color:var(--ink-3);}
 .stime{width:86px;flex:none;display:flex;flex-direction:column;gap:1px;padding-top:1px;}
 .stime b{font-size:13px;font-weight:800;letter-spacing:-.01em;color:var(--navy);white-space:nowrap;}
 .stime span{font-size:11px;font-weight:700;color:var(--ink-3);white-space:nowrap;}
@@ -799,6 +825,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
   .pr-table td{padding:4px 6px;border:1px solid #cfd7e3;vertical-align:top;}
   .pr-table tr{page-break-inside:avoid;}
   .pr-empty{font-size:9pt;color:#666;margin:2px 0 0;}
+  .pr-note{font-size:8pt;color:#555;margin:3px 0 0;font-weight:600;}
   .pr-foot{margin-top:14px;padding-top:6px;border-top:1px solid #c9d3e2;font-size:7.5pt;color:#666;font-weight:600;}
   .pr-log{font-size:8.5pt;margin:0;padding:0;list-style:none;}
   .pr-log li{padding:3px 0;border-bottom:1px dotted #cfd7e3;}
